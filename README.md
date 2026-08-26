@@ -184,9 +184,12 @@ results = await asf.search_documents("tenant-id", "my-app", "2024.01.15", {
 
 ### ReClient (Rule Engine)
 
-Manages rules, actions, triggers, alerts, alert settings, and rule execution.
+Manages rules, actions, triggers, alerts, alert settings, secrets, and rule
+execution.
 
 ```python
+from kaa_rest_client import ActionType, ReClient, SecretUpsertRequest, TriggerType
+
 re = ReClient(kaa)
 
 # Rules
@@ -194,8 +197,19 @@ rules = await re.list_rules()
 rule = await re.get_rule("rule-id")
 await re.execute_rule("rule-id")
 
+# Action and trigger types are validated enums; valid legacy strings also work
+webhooks = await re.list_actions(ActionType.WEBHOOK)
+cron_triggers = await re.list_triggers(TriggerType.CRON)
+
 # Alerts
 alerts = await re.list_alerts(entity_type="endpoint", state="OPEN")
+
+# Secrets
+created = await re.create_secret(
+    SecretUpsertRequest(key="MY_SECRET", value="secret-value")
+)
+secrets = await re.list_secrets(key="MY_SECRET")
+secret = await re.get_secret("secret-id")
 ```
 
 ### TektonClient (Application and Configuration Management)

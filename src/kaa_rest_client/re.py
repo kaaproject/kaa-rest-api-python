@@ -1,12 +1,89 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
+
+import httpx
 
 from .client import KaaClient
+from .re_models import (
+    ActionType,
+    ReResponse,
+    Secret,
+    SecretList,
+    SecretUpsertRequest,
+    TriggerType,
+)
+
+
+_RULE_ACTION_TYPES = frozenset({
+    ActionType.ALERT_ACTIVATION,
+    ActionType.ALERT_RESOLUTION,
+    ActionType.COMMAND_INVOCATION,
+    ActionType.DATA_SAMPLE,
+    ActionType.METADATA_UPDATE,
+    ActionType.RULE_EXECUTION,
+    ActionType.TIME_SERIES,
+    ActionType.WEBHOOK,
+})
+_RULE_TRIGGER_TYPES = frozenset({
+    TriggerType.CRON,
+    TriggerType.ENDPOINT_METADATA_UPDATED,
+    TriggerType.ENDPOINT_TIME_SERIES_UPDATED,
+})
 
 
 def _clean(d: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in d.items() if v is not None}
+
+
+def _decode_response(response: httpx.Response) -> Any:
+    if response.status_code == 204 or not response.content:
+        return None
+    if response.headers.get("content-type", "").startswith("application/json"):
+        return response.json()
+    return response.text
+
+
+def _action_type_value(action_type: ActionType | str) -> str:
+    try:
+        return ActionType(action_type).value
+    except (TypeError, ValueError):
+        allowed = ", ".join(member.value for member in ActionType)
+        raise ValueError(
+            f"Unknown action type {action_type!r}. Allowed: {allowed}",
+        ) from None
+
+
+def _trigger_type_value(trigger_type: TriggerType | str) -> str:
+    try:
+        return TriggerType(trigger_type).value
+    except (TypeError, ValueError):
+        allowed = ", ".join(member.value for member in TriggerType)
+        raise ValueError(
+            f"Unknown trigger type {trigger_type!r}. Allowed: {allowed}",
+        ) from None
+
+
+def _rule_action_type_value(action_type: ActionType | str) -> str:
+    value = ActionType(_action_type_value(action_type))
+    if value not in _RULE_ACTION_TYPES:
+        allowed = ", ".join(sorted(member.value for member in _RULE_ACTION_TYPES))
+        raise ValueError(
+            f"Action type {value.value!r} cannot be attached to a rule. "
+            f"Allowed: {allowed}",
+        )
+    return value.value
+
+
+def _rule_trigger_type_value(trigger_type: TriggerType | str) -> str:
+    value = TriggerType(_trigger_type_value(trigger_type))
+    if value not in _RULE_TRIGGER_TYPES:
+        allowed = ", ".join(sorted(member.value for member in _RULE_TRIGGER_TYPES))
+        raise ValueError(
+            f"Trigger type {value.value!r} cannot be attached to a rule. "
+            f"Allowed: {allowed}",
+        )
+    return value.value
 
 
 class ReClient:
@@ -14,6 +91,32 @@ class ReClient:
 
     def __init__(self, c: KaaClient):
         self._c = c
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        body: Any = None,
+        parser: Callable[[Any], Any] | None = None,
+    ) -> ReResponse[Any]:
+        to_payload = getattr(body, "to_payload", None)
+        payload = to_payload() if callable(to_payload) else body
+        response = await self._c.request_response(
+            method,
+            path,
+            params=params,
+            json=payload,
+        )
+        data = _decode_response(response)
+        if parser is not None and data is not None:
+            data = parser(data)
+        return ReResponse(
+            data=data,
+            status_code=response.status_code,
+            headers=dict(response.headers.items()),
+        )
 
     # ------------------------------------------------------------------
     # Rules
@@ -91,12 +194,13 @@ class ReClient:
     async def update_rule_actions(
         self,
         rule_id: str,
-        action_type: str,
+        action_type: ActionType | str,
         body: dict[str, Any],
     ) -> Any:
+        action_type_value = _rule_action_type_value(action_type)
         return await self._c.request(
             "PUT",
-            f"{self.PREFIX}/rules/{rule_id}/action-types/{action_type}/actions",
+            f"{self.PREFIX}/rules/{rule_id}/action-types/{action_type_value}/actions",
             json=body,
         )
 
@@ -104,12 +208,14 @@ class ReClient:
     async def update_rule_triggers(
         self,
         rule_id: str,
-        trigger_type: str,
+        trigger_type: TriggerType | str,
         body: Any,
     ) -> Any:
+        trigger_type_value = _rule_trigger_type_value(trigger_type)
         return await self._c.request(
             "PUT",
-            f"{self.PREFIX}/rules/{rule_id}/trigger-types/{trigger_type}/triggers",
+            f"{self.PREFIX}/rules/{rule_id}/trigger-types/"
+            f"{trigger_type_value}/triggers",
             json=body,
         )
 
@@ -132,62 +238,67 @@ class ReClient:
     # 12. POST /action-types/{actionType}/actions
     async def create_action(
         self,
-        action_type: str,
+        action_type: ActionType | str,
         body: dict[str, Any],
     ) -> Any:
+        action_type_value = _action_type_value(action_type)
         return await self._c.request(
             "POST",
-            f"{self.PREFIX}/action-types/{action_type}/actions",
+            f"{self.PREFIX}/action-types/{action_type_value}/actions",
             json=body,
         )
 
     # 13. GET /action-types/{actionType}/actions
     async def list_actions(
         self,
-        action_type: str,
+        action_type: ActionType | str,
         *,
         rule_id: str | None = None,
     ) -> Any:
+        action_type_value = _action_type_value(action_type)
         params = _clean({"ruleId": rule_id})
         return await self._c.request(
             "GET",
-            f"{self.PREFIX}/action-types/{action_type}/actions",
+            f"{self.PREFIX}/action-types/{action_type_value}/actions",
             params=params or None,
         )
 
     # 14. GET /action-types/{actionType}/actions/{actionId}
     async def get_action(
         self,
-        action_type: str,
+        action_type: ActionType | str,
         action_id: str,
     ) -> Any:
+        action_type_value = _action_type_value(action_type)
         return await self._c.request(
             "GET",
-            f"{self.PREFIX}/action-types/{action_type}/actions/{action_id}",
+            f"{self.PREFIX}/action-types/{action_type_value}/actions/{action_id}",
         )
 
     # 15. PUT /action-types/{actionType}/actions/{actionId}
     async def update_action(
         self,
-        action_type: str,
+        action_type: ActionType | str,
         action_id: str,
         body: dict[str, Any],
     ) -> Any:
+        action_type_value = _action_type_value(action_type)
         return await self._c.request(
             "PUT",
-            f"{self.PREFIX}/action-types/{action_type}/actions/{action_id}",
+            f"{self.PREFIX}/action-types/{action_type_value}/actions/{action_id}",
             json=body,
         )
 
     # 16. DELETE /action-types/{actionType}/actions/{actionId}
     async def delete_action(
         self,
-        action_type: str,
+        action_type: ActionType | str,
         action_id: str,
     ) -> Any:
+        action_type_value = _action_type_value(action_type)
         return await self._c.request(
             "DELETE",
-            f"{self.PREFIX}/action-types/{action_type}/actions/{action_id}",
+            f"{self.PREFIX}/action-types/{action_type_value}/actions/{action_id}",
         )
 
     # ------------------------------------------------------------------
@@ -197,55 +308,60 @@ class ReClient:
     # 17. POST /trigger-types/{triggerType}/triggers
     async def create_trigger(
         self,
-        trigger_type: str,
+        trigger_type: TriggerType | str,
         body: dict[str, Any],
     ) -> Any:
+        trigger_type_value = _trigger_type_value(trigger_type)
         return await self._c.request(
             "POST",
-            f"{self.PREFIX}/trigger-types/{trigger_type}/triggers",
+            f"{self.PREFIX}/trigger-types/{trigger_type_value}/triggers",
             json=body,
         )
 
     # 18. GET /trigger-types/{triggerType}/triggers
-    async def list_triggers(self, trigger_type: str) -> Any:
+    async def list_triggers(self, trigger_type: TriggerType | str) -> Any:
+        trigger_type_value = _trigger_type_value(trigger_type)
         return await self._c.request(
             "GET",
-            f"{self.PREFIX}/trigger-types/{trigger_type}/triggers",
+            f"{self.PREFIX}/trigger-types/{trigger_type_value}/triggers",
         )
 
     # 19. GET /trigger-types/{triggerType}/triggers/{triggerId}
     async def get_trigger(
         self,
-        trigger_type: str,
+        trigger_type: TriggerType | str,
         trigger_id: str,
     ) -> Any:
+        trigger_type_value = _trigger_type_value(trigger_type)
         return await self._c.request(
             "GET",
-            f"{self.PREFIX}/trigger-types/{trigger_type}/triggers/{trigger_id}",
+            f"{self.PREFIX}/trigger-types/{trigger_type_value}/triggers/{trigger_id}",
         )
 
     # 20. PUT /trigger-types/{triggerType}/triggers/{triggerId}
     async def update_trigger(
         self,
-        trigger_type: str,
+        trigger_type: TriggerType | str,
         trigger_id: str,
         body: dict[str, Any],
     ) -> Any:
+        trigger_type_value = _trigger_type_value(trigger_type)
         return await self._c.request(
             "PUT",
-            f"{self.PREFIX}/trigger-types/{trigger_type}/triggers/{trigger_id}",
+            f"{self.PREFIX}/trigger-types/{trigger_type_value}/triggers/{trigger_id}",
             json=body,
         )
 
     # 21. DELETE /trigger-types/{triggerType}/triggers/{triggerId}
     async def delete_trigger(
         self,
-        trigger_type: str,
+        trigger_type: TriggerType | str,
         trigger_id: str,
     ) -> Any:
+        trigger_type_value = _trigger_type_value(trigger_type)
         return await self._c.request(
             "DELETE",
-            f"{self.PREFIX}/trigger-types/{trigger_type}/triggers/{trigger_id}",
+            f"{self.PREFIX}/trigger-types/{trigger_type_value}/triggers/{trigger_id}",
         )
 
     # ------------------------------------------------------------------
@@ -479,6 +595,57 @@ class ReClient:
         return await self._c.request(
             "DELETE",
             f"{self.PREFIX}/snippets/{snippet_id}",
+        )
+
+    # ------------------------------------------------------------------
+    # Secrets
+    # ------------------------------------------------------------------
+
+    async def create_secret(
+        self,
+        body: SecretUpsertRequest,
+    ) -> ReResponse[None]:
+        return await self._request(
+            "POST",
+            f"{self.PREFIX}/secrets",
+            body=body,
+        )
+
+    async def list_secrets(
+        self,
+        *,
+        key: str | None = None,
+    ) -> ReResponse[SecretList]:
+        params = _clean({"key": key})
+        return await self._request(
+            "GET",
+            f"{self.PREFIX}/secrets",
+            params=params or None,
+            parser=SecretList.from_dict,
+        )
+
+    async def get_secret(self, secret_id: str) -> ReResponse[Secret]:
+        return await self._request(
+            "GET",
+            f"{self.PREFIX}/secrets/{secret_id}",
+            parser=Secret.from_dict,
+        )
+
+    async def update_secret(
+        self,
+        secret_id: str,
+        body: SecretUpsertRequest,
+    ) -> ReResponse[None]:
+        return await self._request(
+            "PUT",
+            f"{self.PREFIX}/secrets/{secret_id}",
+            body=body,
+        )
+
+    async def delete_secret(self, secret_id: str) -> ReResponse[None]:
+        return await self._request(
+            "DELETE",
+            f"{self.PREFIX}/secrets/{secret_id}",
         )
 
     # ------------------------------------------------------------------

@@ -5,6 +5,14 @@ from .cex import CexClient
 from .epts import EptsClient
 from .asf import AsfClient
 from .re import ReClient
+from .re_models import (
+    ActionType,
+    ReResponse,
+    Secret,
+    SecretList,
+    SecretUpsertRequest,
+    TriggerType,
+)
 from .tekton import TektonClient
 from .am import AmClient
 from .tenant_manager import TenantManagerClient
@@ -32,6 +40,12 @@ __all__ = [
     "EptsClient",
     "AsfClient",
     "ReClient",
+    "ActionType",
+    "ReResponse",
+    "Secret",
+    "SecretList",
+    "SecretUpsertRequest",
+    "TriggerType",
     "TektonClient",
     "AmClient",
     "TenantManagerClient",
