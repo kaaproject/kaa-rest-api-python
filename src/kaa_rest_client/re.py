@@ -25,11 +25,6 @@ _RULE_ACTION_TYPES = frozenset({
     ActionType.TIME_SERIES,
     ActionType.WEBHOOK,
 })
-_RULE_TRIGGER_TYPES = frozenset({
-    TriggerType.CRON,
-    TriggerType.ENDPOINT_METADATA_UPDATED,
-    TriggerType.ENDPOINT_TIME_SERIES_UPDATED,
-})
 
 
 def _clean(d: dict[str, Any]) -> dict[str, Any]:
@@ -70,17 +65,6 @@ def _rule_action_type_value(action_type: ActionType | str) -> str:
         allowed = ", ".join(sorted(member.value for member in _RULE_ACTION_TYPES))
         raise ValueError(
             f"Action type {value.value!r} cannot be attached to a rule. "
-            f"Allowed: {allowed}",
-        )
-    return value.value
-
-
-def _rule_trigger_type_value(trigger_type: TriggerType | str) -> str:
-    value = TriggerType(_trigger_type_value(trigger_type))
-    if value not in _RULE_TRIGGER_TYPES:
-        allowed = ", ".join(sorted(member.value for member in _RULE_TRIGGER_TYPES))
-        raise ValueError(
-            f"Trigger type {value.value!r} cannot be attached to a rule. "
             f"Allowed: {allowed}",
         )
     return value.value
@@ -211,7 +195,7 @@ class ReClient:
         trigger_type: TriggerType | str,
         body: Any,
     ) -> Any:
-        trigger_type_value = _rule_trigger_type_value(trigger_type)
+        trigger_type_value = _trigger_type_value(trigger_type)
         return await self._c.request(
             "PUT",
             f"{self.PREFIX}/rules/{rule_id}/trigger-types/"

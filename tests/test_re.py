@@ -232,7 +232,7 @@ class ReActionAndTriggerTypeTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(seen, [])
 
-    async def test_rule_attachment_accepts_every_openapi_supported_type(self):
+    async def test_rule_attachment_accepts_every_supported_type(self):
         seen = []
 
         def handler(request: httpx.Request) -> httpx.Response:
@@ -243,11 +243,7 @@ class ReActionAndTriggerTypeTests(unittest.IsolatedAsyncioTestCase):
             member for member in ActionType
             if member is not ActionType.SEND_EMAIL
         ]
-        allowed_triggers = [
-            TriggerType.CRON,
-            TriggerType.ENDPOINT_METADATA_UPDATED,
-            TriggerType.ENDPOINT_TIME_SERIES_UPDATED,
-        ]
+        allowed_triggers = list(TriggerType)
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
             re = ReClient(KaaClient(base_url="https://example.test", client=http))
@@ -267,34 +263,18 @@ class ReActionAndTriggerTypeTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-    async def test_rule_attachment_rejects_every_type_without_openapi_route(self):
+    async def test_rule_action_attachment_rejects_send_email(self):
         seen = []
 
         def handler(request: httpx.Request) -> httpx.Response:
             seen.append(request)
             return httpx.Response(204, request=request)
 
-        rejected_triggers = [
-            member for member in TriggerType
-            if member not in {
-                TriggerType.CRON,
-                TriggerType.ENDPOINT_METADATA_UPDATED,
-                TriggerType.ENDPOINT_TIME_SERIES_UPDATED,
-            }
-        ]
-
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
             re = ReClient(KaaClient(base_url="https://example.test", client=http))
 
             with self.assertRaisesRegex(ValueError, "cannot be attached to a rule"):
                 await re.update_rule_actions("rule-1", ActionType.SEND_EMAIL, {})
-            for trigger_type in rejected_triggers:
-                with self.subTest(trigger_type=trigger_type):
-                    with self.assertRaisesRegex(
-                        ValueError,
-                        "cannot be attached to a rule",
-                    ):
-                        await re.update_rule_triggers("rule-1", trigger_type, {})
 
         self.assertEqual(seen, [])
 
