@@ -296,6 +296,40 @@ class ReActionAndTriggerTypeTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(json.loads(seen[0].content), {"triggers": []})
 
+    async def test_count_alerts_by_type_uses_route_and_drops_unset_params(self):
+        seen = []
+        body = {"content": [{"type": "HIGH_TEMPERATURE", "count": 12}], "totalElements": 1}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, json=body, request=request)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            re = ReClient(KaaClient(base_url="https://example.test", client=http))
+            result = await re.count_alerts_by_type(
+                "ENDPOINT",
+                state="ACTIVE",
+                severity_level="CRITICAL,HIGH",
+                from_started_at="2023-03-02T04:05:06",
+                page=0,
+                size=10,
+            )
+
+        self.assertEqual(result, body)
+        self.assertEqual(seen[0].method, "GET")
+        self.assertEqual(seen[0].url.path, "/re/api/v1/alerts/count-by-type")
+        self.assertEqual(
+            dict(seen[0].url.params),
+            {
+                "entityType": "ENDPOINT",
+                "state": "ACTIVE",
+                "severityLevel": "CRITICAL,HIGH",
+                "fromStartedAt": "2023-03-02T04:05:06",
+                "page": "0",
+                "size": "10",
+            },
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

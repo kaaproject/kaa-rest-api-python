@@ -434,6 +434,51 @@ class ReClient:
             params={"entityType": entity_type},
         )
 
+    # 26a. GET /alerts/count-by-type
+    async def count_alerts_by_type(
+        self,
+        entity_type: str,
+        *,
+        entity_ids: str | None = None,
+        alert_setting_id: str | None = None,
+        alert_type: str | None = None,
+        state: str | None = None,
+        acknowledgement: str | None = None,
+        severity_level: str | None = None,
+        entity_metadata_path: str | None = None,
+        entity_metadata_value: str | None = None,
+        metadata_path: str | None = None,
+        metadata_value: str | None = None,
+        from_started_at: str | None = None,
+        to_started_at: str | None = None,
+        page: int | None = None,
+        size: int | None = None,
+    ) -> Any:
+        params = _clean(
+            {
+                "entityType": entity_type,
+                "entityIds": entity_ids,
+                "alertSettingId": alert_setting_id,
+                "alertType": alert_type,
+                "state": state,
+                "acknowledgement": acknowledgement,
+                "severityLevel": severity_level,
+                "entityMetadataPath": entity_metadata_path,
+                "entityMetadataValue": entity_metadata_value,
+                "metadataPath": metadata_path,
+                "metadataValue": metadata_value,
+                "fromStartedAt": from_started_at,
+                "toStartedAt": to_started_at,
+                "page": page,
+                "size": size,
+            }
+        )
+        return await self._c.request(
+            "GET",
+            f"{self.PREFIX}/alerts/count-by-type",
+            params=params,
+        )
+
     # 27. GET /alerts/metadata-keys
     async def get_alert_metadata_keys(
         self,
