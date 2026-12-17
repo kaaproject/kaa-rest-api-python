@@ -15,18 +15,6 @@ from .re_models import (
 )
 
 
-_RULE_ACTION_TYPES = frozenset({
-    ActionType.ALERT_ACTIVATION,
-    ActionType.ALERT_RESOLUTION,
-    ActionType.COMMAND_INVOCATION,
-    ActionType.DATA_SAMPLE,
-    ActionType.METADATA_UPDATE,
-    ActionType.RULE_EXECUTION,
-    ActionType.TIME_SERIES,
-    ActionType.WEBHOOK,
-})
-
-
 def _clean(d: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in d.items() if v is not None}
 
@@ -57,17 +45,6 @@ def _trigger_type_value(trigger_type: TriggerType | str) -> str:
         raise ValueError(
             f"Unknown trigger type {trigger_type!r}. Allowed: {allowed}",
         ) from None
-
-
-def _rule_action_type_value(action_type: ActionType | str) -> str:
-    value = ActionType(_action_type_value(action_type))
-    if value not in _RULE_ACTION_TYPES:
-        allowed = ", ".join(sorted(member.value for member in _RULE_ACTION_TYPES))
-        raise ValueError(
-            f"Action type {value.value!r} cannot be attached to a rule. "
-            f"Allowed: {allowed}",
-        )
-    return value.value
 
 
 class ReClient:
@@ -181,7 +158,7 @@ class ReClient:
         action_type: ActionType | str,
         body: dict[str, Any],
     ) -> Any:
-        action_type_value = _rule_action_type_value(action_type)
+        action_type_value = _action_type_value(action_type)
         return await self._c.request(
             "PUT",
             f"{self.PREFIX}/rules/{rule_id}/action-types/{action_type_value}/actions",

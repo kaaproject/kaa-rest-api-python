@@ -239,10 +239,7 @@ class ReActionAndTriggerTypeTests(unittest.IsolatedAsyncioTestCase):
             seen.append(request)
             return httpx.Response(204, request=request)
 
-        allowed_actions = [
-            member for member in ActionType
-            if member is not ActionType.SEND_EMAIL
-        ]
+        allowed_actions = list(ActionType)
         allowed_triggers = list(TriggerType)
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
@@ -263,8 +260,9 @@ class ReActionAndTriggerTypeTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-    async def test_rule_action_attachment_rejects_send_email(self):
+    async def test_rule_action_attachment_accepts_send_email(self):
         seen = []
+        body = {"positiveActions": ["email-1"], "negativeActions": ["email-2"]}
 
         def handler(request: httpx.Request) -> httpx.Response:
             seen.append(request)
@@ -273,10 +271,15 @@ class ReActionAndTriggerTypeTests(unittest.IsolatedAsyncioTestCase):
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
             re = ReClient(KaaClient(base_url="https://example.test", client=http))
 
-            with self.assertRaisesRegex(ValueError, "cannot be attached to a rule"):
-                await re.update_rule_actions("rule-1", ActionType.SEND_EMAIL, {})
+            await re.update_rule_actions("rule-1", "send-email", body)
 
-        self.assertEqual(seen, [])
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0].method, "PUT")
+        self.assertEqual(
+            seen[0].url.path,
+            "/re/api/v1/rules/rule-1/action-types/send-email/actions",
+        )
+        self.assertEqual(json.loads(seen[0].content), body)
 
     async def test_patch_rule_cron_triggers_keeps_fixed_route(self):
         seen = []
