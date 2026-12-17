@@ -4,6 +4,7 @@ import unittest
 import httpx
 
 from kaa_rest_client.client import KaaClient
+from kaa_rest_client.exceptions import KaaApiError, KaaNotFoundError
 from kaa_rest_client.re import ReClient
 from kaa_rest_client.re_models import (
     ActionType,
@@ -127,6 +128,89 @@ class ReSecretRouteTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(updated.data)
         self.assertEqual(deleted.status_code, 204)
         self.assertIsNone(deleted.data)
+
+
+class ReTraceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_list_traces_only_requests_metadata_when_specified(self):
+        seen = []
+        page = {"totalElements": 1, "content": [{"traceId": "trace-1"}]}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, json=page)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            re = ReClient(KaaClient(base_url="https://example.test", client=http))
+            await re.list_traces(trace_id="trace-1")
+            result = await re.list_traces(
+                entity_type="RULE",
+                entity_id="12",
+                include="RELATED",
+                include_metadata="expression,consoleLog,HTTPREQUEST",
+            )
+
+        self.assertEqual(dict(seen[0].url.params), {"traceId": "trace-1"})
+        self.assertEqual(seen[1].method, "GET")
+        self.assertEqual(seen[1].url.path, "/re/api/v1/traces")
+        self.assertEqual(dict(seen[1].url.params), {
+            "entityType": "RULE",
+            "entityId": "12",
+            "include": "RELATED",
+            "includeMetadata": "expression,consoleLog,HTTPREQUEST",
+        })
+        self.assertEqual(result, page)
+
+    async def test_get_trace_preserves_order_and_full_metadata(self):
+        records = [
+            {
+                "traceId": "trace-1",
+                "entityType": "RULE",
+                "metadata": {
+                    "expression": "return true;",
+                    "console.log_0": "checked",
+                    "httpRequest_0": "GET example.test/items?q=a%20b -> 200 (153 ms)",
+                },
+            },
+            {
+                "traceId": "trace-1",
+                "entityType": "SEND_EMAIL_ACTION",
+                "metadata": {"subjectExpression": "return 'Alert';"},
+            },
+        ]
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            self.assertEqual(request.method, "GET")
+            self.assertEqual(request.url.raw_path, b"/re/api/v1/traces/trace-1")
+            return httpx.Response(200, json=records)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            re = ReClient(KaaClient(base_url="https://example.test", client=http))
+            self.assertEqual(await re.get_trace("trace-1"), records)
+
+    async def test_get_trace_keeps_id_in_one_path_segment(self):
+        def handler(request: httpx.Request) -> httpx.Response:
+            self.assertEqual(request.url.raw_path, b"/re/api/v1/traces/a%2Fb%3Fc%23d")
+            return httpx.Response(200, json=[])
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            re = ReClient(KaaClient(base_url="https://example.test", client=http))
+            await re.get_trace("a/b?c#d")
+            for invalid_id in ("", " ", ".", ".."):
+                with self.assertRaises(ValueError):
+                    await re.get_trace(invalid_id)
+
+    async def test_trace_errors_use_standard_client_exceptions(self):
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.params.get("includeMetadata") == "returnedValue":
+                return httpx.Response(400, text="Unknown metadata category")
+            return httpx.Response(404, text="Trace with ID unknown not found")
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            re = ReClient(KaaClient(base_url="https://example.test", client=http))
+            with self.assertRaisesRegex(KaaApiError, "HTTP 400"):
+                await re.list_traces(include_metadata="returnedValue")
+            with self.assertRaises(KaaNotFoundError):
+                await re.get_trace("unknown")
 
 
 class ReActionAndTriggerTypeTests(unittest.IsolatedAsyncioTestCase):

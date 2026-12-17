@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any, Callable
+from urllib.parse import quote
 
 import httpx
 
@@ -670,7 +671,14 @@ class ReClient:
         from_created_at: str | None = None,
         to_created_at: str | None = None,
         include: str | None = None,
+        include_metadata: str | None = None,
     ) -> Any:
+        """List traces, optionally including extra metadata categories.
+
+        Use a comma-separated string of expression, consoleLog and httpRequest
+        (case-insensitive). HTTP summaries can contain credentials in URLs.
+        include="RELATED" requires both entity_type and entity_id.
+        """
         params = _clean(
             {
                 "traceId": trace_id,
@@ -682,12 +690,22 @@ class ReClient:
                 "fromCreatedAt": from_created_at,
                 "toCreatedAt": to_created_at,
                 "include": include,
+                "includeMetadata": include_metadata,
             }
         )
         return await self._c.request(
             "GET",
             f"{self.PREFIX}/traces",
             params=params,
+        )
+
+    async def get_trace(self, trace_id: str) -> list[dict[str, Any]]:
+        """Get all records for a shared traceId with full metadata, oldest first."""
+        if not trace_id.strip() or trace_id in (".", ".."):
+            raise ValueError("A trace ID is required")
+        return await self._c.request(
+            "GET",
+            f"{self.PREFIX}/traces/{quote(trace_id, safe='')}",
         )
 
     async def delete_traces(

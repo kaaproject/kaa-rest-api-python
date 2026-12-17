@@ -184,8 +184,8 @@ results = await asf.search_documents("tenant-id", "my-app", "2024.01.15", {
 
 ### ReClient (Rule Engine)
 
-Manages rules, actions, triggers, alerts, alert settings, secrets, and rule
-execution.
+Manages rules, actions, triggers, alerts, alert settings, secrets, and execution
+traces.
 
 ```python
 from kaa_rest_client import ActionType, ReClient, SecretUpsertRequest, TriggerType
@@ -196,6 +196,14 @@ re = ReClient(kaa)
 rules = await re.list_rules()
 rule = await re.get_rule("rule-id")
 await re.execute_rule("rule-id")
+
+# Trace a rule and its actions. RELATED requires both entity fields.
+page = await re.list_traces(
+    entity_type="RULE", entity_id="rule-id", include="RELATED",
+    include_metadata="consoleLog,httpRequest",
+)
+if page["content"]:
+    records = await re.get_trace(page["content"][0]["traceId"])
 
 # Action and trigger types are validated enums; valid legacy strings also work
 webhooks = await re.list_actions(ActionType.WEBHOOK)
@@ -211,6 +219,13 @@ created = await re.create_secret(
 secrets = await re.list_secrets(key="MY_SECRET")
 secret = await re.get_secret("secret-id")
 ```
+
+By default, `list_traces` returns basic metadata such as `triggeredBy` and
+`returnedValue` when present. Use `include_metadata` to request a comma-separated
+combination of `expression`, `consoleLog` and `httpRequest` (case-insensitive).
+`get_trace` returns all records with the shared `traceId` in creation order,
+including full metadata. HTTP summaries include encoded paths and query strings
+that may contain credentials. Redact sensitive values before sharing traces.
 
 ### TektonClient (Application and Configuration Management)
 
